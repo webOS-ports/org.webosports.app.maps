@@ -132,7 +132,11 @@ async function waitFor(page, fn, timeout = 20000, arg) {
 	// selectOnFocus selects the field a moment after focusing, typing earlier gets overwritten
 	await sleep(500);
 	await page.keyboard.type('Rotterdam Centraal');
+	// Photon suggestions open under the field while typing
+	check('osm: suggestions while typing', await waitFor(page, `(function(){var l=[].filter.call(document.querySelectorAll('.osm-suggestions'), function(n){return n.style.display=='block';})[0]; return !!l && l.querySelectorAll('.osm-suggestion').length > 0 && /Rotterdam/.test(l.textContent);})()`, 10000), await page.evaluate(`[].map.call(document.querySelectorAll('.osm-suggestions'), function(n){return n.style.display+': '+n.textContent;})`));
+	// Enter with no suggestion picked still runs the full Nominatim search and closes the list
 	await page.keyboard.press('Enter');
+	check('osm: Enter closes the suggestions', await page.evaluate(`[].every.call(document.querySelectorAll('.osm-suggestions'), function(n){return n.style.display=='none';})`));
 	const found = await waitFor(page, `markers.some(function(m){return m.place && m.place.lunetype != "mylocation";})`);
 	check('osm: Nominatim search adds markers', found, await page.evaluate(`[window.__searches, document.activeElement.id, ${mainView}.$.searchLocation.getValue(), markers.map(function(m){return String(m.place.name)})]`));
 	check('osm: places list filled', await page.evaluate(`${mainView}.$.pullout.$.markerCount.content >= 2`), await page.evaluate(`${mainView}.$.pullout.$.markerCount.content`));

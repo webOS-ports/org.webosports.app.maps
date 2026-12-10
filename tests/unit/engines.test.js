@@ -278,6 +278,101 @@ test('Nominatim results become PlaceResult-like places', () => {
 	assert.strictEqual(house.geometry.viewport, undefined, 'a point viewport would zoom in endlessly');
 });
 
+test('Photon features become places with a short address under the name', () => {
+	const c = loadEngines();
+	const osm = c.MapEngines.create('osm');
+	const station = osm.placeFromPhoton({
+		type: 'Feature',
+		properties: {osm_type: 'N', osm_id: 4048801967, osm_key: 'railway', osm_value: 'station', name: 'Rotterdam Centraal',
+			street: 'Provenierstunnel', district: 'Centrum', city: 'Rotterdam', state: 'South Holland', country: 'Netherlands', postcode: '3013 EA'},
+		geometry: {type: 'Point', coordinates: [4.4692289, 51.9250574]}
+	});
+	assert.strictEqual(station.id, 'N4048801967');
+	assert.strictEqual(station.name, 'Rotterdam Centraal');
+	assert.strictEqual(station.vicinity, 'Provenierstunnel, Centrum, 3013 EA Rotterdam, South Holland, Netherlands');
+	assert.strictEqual(station.formatted_address, 'Rotterdam Centraal, ' + station.vicinity);
+	assert.strictEqual(station.geometry.location.lat(), 51.9250574);
+	assert.strictEqual(station.geometry.location.lng(), 4.4692289);
+	assert.strictEqual(station.geometry.viewport, undefined);
+
+	/* a city: its name is not repeated, its extent becomes the viewport */
+	const city = osm.placeFromPhoton({
+		properties: {osm_type: 'R', osm_id: 324431, osm_key: 'place', osm_value: 'city', name: 'Rotterdam', city: 'Rotterdam',
+			state: 'South Holland', country: 'Netherlands', extent: [4.3793095, 51.9942735, 4.6018092, 51.8616672]},
+		geometry: {coordinates: [4.47775, 51.9244424]}
+	});
+	assert.strictEqual(city.vicinity, 'South Holland, Netherlands');
+	assert.deepStrictEqual(Object.assign({}, city.geometry.viewport), {south: 51.8616672, north: 51.9942735, west: 4.3793095, east: 4.6018092});
+
+	/* an address without a name is named by its street and number */
+	const house = osm.placeFromPhoton({
+		properties: {osm_type: 'W', osm_id: 1, street: 'Coolsingel', housenumber: '40', city: 'Rotterdam', country: 'Netherlands'},
+		geometry: {coordinates: [4.48, 51.92]}
+	});
+	assert.strictEqual(house.name, 'Coolsingel 40');
+	assert.strictEqual(house.vicinity, 'Rotterdam, Netherlands');
+});
+
+test('suggestions ask Photon near the map center, in a language it has', () => {
+	const urls = [];
+	const ask = (prefs) => {
+		const c = loadEngines(prefs);
+		const osm = c.MapEngines.create('osm');
+		osm.map = {getCenter: () => ({lat: 51.9250574, lng: 4.4692289})};
+		let result;
+		c.MapEngines.getJSON = (u, cb) => { urls.push(new URL(u)); cb(null, {type: 'FeatureCollection', features: [
+			{properties: {osm_type: 'N', osm_id: 7, name: 'Rotterdam Centraal', city: 'Rotterdam'}, geometry: {coordinates: [4.46, 51.92]}}
+		]}); };
+		osm.suggest('rotterdam centr', (err, places) => { result = {err: err, places: places}; });
+		return result;
+	};
+	const result = ask({lang: 'en'});
+	assert.strictEqual(result.err, null);
+	assert.deepStrictEqual(Array.from(result.places, (p) => p.name), ['Rotterdam Centraal']);
+	const url = urls[0];
+	assert.strictEqual(url.origin + url.pathname, 'https://photon.komoot.io/api/');
+	assert.strictEqual(url.searchParams.get('q'), 'rotterdam centr');
+	assert.strictEqual(url.searchParams.get('lat'), '51.92506');
+	assert.strictEqual(url.searchParams.get('lon'), '4.46923');
+	assert.strictEqual(url.searchParams.get('lang'), 'en');
+	assert.strictEqual(url.searchParams.get('limit'), '12');
+
+	ask({lang: 'de'});
+	assert.strictEqual(urls[1].searchParams.get('lang'), 'de');
+	/* photon.komoot.io refuses other languages with HTTP 400 */
+	ask({lang: 'nl'});
+	assert.strictEqual(urls[2].searchParams.get('lang'), 'default');
+	/* no app language and no system one (no navigator here) */
+	ask({lang: ''});
+	assert.strictEqual(urls[3].searchParams.get('lang'), 'default');
+	ask({lang: 'nl', osmPhotonUrl: 'https://photon.example.org'});
+	assert.strictEqual(urls[4].origin + urls[4].pathname, 'https://photon.example.org/api/');
+});
+
+test('suggestions with the same name and address are shown once, at most six', () => {
+	const c = loadEngines();
+	const osm = c.MapEngines.create('osm');
+	osm.map = {getCenter: () => ({lat: 0, lng: 0})};
+	const feature = (id, name, street) => ({properties: {osm_type: 'N', osm_id: id, name: name, street: street, city: 'Rotterdam'}, geometry: {coordinates: [4.46, 51.92]}});
+	const features = [feature(1, 'Rotterdam Centraal', 'Provenierstunnel'), feature(2, 'Rotterdam Centraal', 'Provenierstunnel'), feature(3, 'Rotterdam Centraal', 'Stationssingel')];
+	for (let i = 0; i < 9; i++) features.push(feature(10 + i, 'Stop ' + i, 'Weena'));
+	c.MapEngines.getJSON = (u, cb) => cb(null, {features: features});
+	let places;
+	osm.suggest('rotterdam', (e, p) => { places = p; });
+	assert.deepStrictEqual(Array.from(places, (p) => p.id), ['N1', 'N3', 'N10', 'N11', 'N12', 'N13']);
+});
+
+test('a failed suggestion request reports the error, no places', () => {
+	const c = loadEngines();
+	const osm = c.MapEngines.create('osm');
+	osm.map = {getCenter: () => ({lat: 0, lng: 0})};
+	c.MapEngines.getJSON = (u, cb) => cb('HTTP 400');
+	let err, places;
+	osm.suggest('abc', (e, p) => { err = e; places = p; });
+	assert.strictEqual(err, 'HTTP 400');
+	assert.strictEqual(places, undefined);
+});
+
 test('unsupported travel mode is reported, not sent', () => {
 	const c = loadEngines();
 	const osm = c.MapEngines.create('osm');
