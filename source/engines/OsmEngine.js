@@ -1,14 +1,16 @@
 /*
  * Open engine: Leaflet with OpenStreetMap based services, no API key needed.
  *  - tiles:     OpenStreetMap and other free OSM tile servers
- *  - search:    Nominatim
+ *  - search:    Nominatim; suggestions while typing from Photon, since the
+ *               Nominatim usage policy forbids autocomplete against its API
  *  - routing:   OSRM (FOSSGIS servers, the ones openstreetmap.org uses)
  *  - elevation: Open-Meteo
  *  - offline:   areas downloaded from OpenFreeMap (OfflineAreas.js), drawn
  *               where the tiles do not load and searched when Nominatim
  *               cannot be reached
  * The service URLs can be overridden through Prefs.osmNominatimUrl,
- * Prefs.osmRoutingUrl, Prefs.osmElevationUrl and Prefs.osmTileUrl.
+ * Prefs.osmPhotonUrl, Prefs.osmRoutingUrl, Prefs.osmElevationUrl and
+ * Prefs.osmTileUrl.
  *
  * tile.openstreetmap.org and OpenRailwayMap refuse requests that do not say
  * which application they come from. A packaged app is a file:// page; the
@@ -28,6 +30,15 @@ MapEngines.register("osm", MapEngines.extend({
 	offlineAreas: true,
 
 	nominatimUrl: "https://nominatim.openstreetmap.org",
+	photonUrl: "https://photon.komoot.io",
+	/* photon.komoot.io answers 400 to any other lang; "default" gives the local names */
+	photonLanguages: ["de", "en", "fr"],
+	/* typing pause before asking for suggestions, and the shortest query worth asking */
+	suggestDelay: 350,
+	suggestMinLength: 3,
+	suggestLimit: 6,
+	/* asked for, more than shown: a station or a street often comes as several OSM objects with the same name and address */
+	suggestFetch: 12,
 	routingUrl: "https://routing.openstreetmap.de",
 	elevationUrl: "https://api.open-meteo.com/v1/elevation",
 	osmAttribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
@@ -295,12 +306,84 @@ MapEngines.register("osm", MapEngines.extend({
 	},
 
 	/* Nominatim's usage policy forbids search-as-you-type, so search on Enter only */
+	/*
+	 * Enter runs a Nominatim search and shows all its results. While typing,
+	 * a list of Photon suggestions opens under the field; a tap, or Up/Down
+	 * and Enter, picks one. Escape closes the list.
+	 */
 	attachSearch: function (inInputNode, inOnPlaces, inOnError) {
-		inInputNode.addEventListener("keydown", function (inEvent) {
-			if (inEvent.keyCode != 13) return;
-			var query = inInputNode.value.replace(/^\s+|\s+$/g, "");
-			if (!query) return;
-			this.search(query, function (inError, inPlaces) {
+		var engine = this;
+		var list = document.createElement("div");
+		var items = [];
+		var selected = -1;
+		var timer = null;
+		/* answers to a request older than the last keystroke, Enter or blur are dropped */
+		var generation = 0;
+		list.className = "osm-suggestions";
+		list.style.display = "none";
+		document.body.appendChild(list);
+
+		var hide = function () {
+			clearTimeout(timer);
+			generation++;
+			items = [];
+			selected = -1;
+			list.style.display = "none";
+			list.innerHTML = "";
+		};
+		var highlight = function (inIndex) {
+			selected = inIndex;
+			for (var i = 0; i < list.childNodes.length; i++) {
+				list.childNodes[i].className = "osm-suggestion" + (i == selected ? " selected" : "");
+			}
+		};
+		var choose = function (inPlace) {
+			hide();
+			inInputNode.value = inPlace.name;
+			inOnPlaces([inPlace]);
+			/* the same as leaving the field after typing: the main search shows its clear button */
+			var change = document.createEvent("HTMLEvents");
+			change.initEvent("change", true, false);
+			inInputNode.dispatchEvent(change);
+		};
+		var row = function (inPlace, inIndex) {
+			var div = document.createElement("div");
+			var name = document.createElement("div");
+			var address = document.createElement("div");
+			div.className = "osm-suggestion";
+			name.className = "osm-suggestion-name";
+			address.className = "osm-suggestion-address";
+			name.textContent = inPlace.name;
+			address.textContent = inPlace.vicinity;
+			div.appendChild(name);
+			div.appendChild(address);
+			/* keep the focus in the field, so its blur does not close the list before the tap lands */
+			div.addEventListener("mousedown", function (inEvent) {
+				inEvent.preventDefault();
+			}, false);
+			div.addEventListener("click", function () {
+				choose(inPlace);
+			}, false);
+			div.addEventListener("mouseover", function () {
+				highlight(inIndex);
+			}, false);
+			return div;
+		};
+		var show = function (inPlaces) {
+			hide();
+			if (!inPlaces.length) return;
+			items = inPlaces;
+			for (var i = 0; i < inPlaces.length; i++) {
+				list.appendChild(row(inPlaces[i], i));
+			}
+			var rect = inInputNode.getBoundingClientRect();
+			list.style.left = Math.max(0, rect.left) + "px";
+			list.style.top = rect.bottom + "px";
+			list.style.width = Math.max(rect.width, 240) + "px";
+			list.style.display = "block";
+		};
+		var search = function (inQuery) {
+			engine.search(inQuery, function (inError, inPlaces) {
 				if (inError) {
 					if (inOnError) inOnError(inError);
 				} else if (!inPlaces.length) {
@@ -309,7 +392,109 @@ MapEngines.register("osm", MapEngines.extend({
 					inOnPlaces(inPlaces);
 				}
 			});
-		}.bind(this), false);
+		};
+
+		inInputNode.addEventListener("input", function () {
+			var query = inInputNode.value.replace(/^\s+|\s+$/g, "");
+			hide();
+			if (query.length < engine.suggestMinLength) return;
+			var mine = generation;
+			timer = setTimeout(function () {
+				engine.suggest(query, function (inError, inPlaces) {
+					/* a failed suggestion is not worth a message, Enter still searches */
+					if (mine != generation || inError || document.activeElement != inInputNode) return;
+					show(inPlaces);
+				});
+			}, engine.suggestDelay);
+		}, false);
+		inInputNode.addEventListener("keydown", function (inEvent) {
+			switch (inEvent.keyCode) {
+			case 40: /* down */
+				if (!items.length) return;
+				highlight(Math.min(selected + 1, items.length - 1));
+				inEvent.preventDefault();
+				break;
+			case 38: /* up */
+				if (!items.length) return;
+				highlight(Math.max(selected - 1, -1));
+				inEvent.preventDefault();
+				break;
+			case 27: /* escape */
+				hide();
+				break;
+			case 13: /* enter */
+				if (selected >= 0) {
+					choose(items[selected]);
+					return;
+				}
+				hide();
+				var query = inInputNode.value.replace(/^\s+|\s+$/g, "");
+				if (query) search(query);
+				break;
+			}
+		}, false);
+		inInputNode.addEventListener("blur", hide, false);
+	},
+	/* places for a partly typed query, near the map center; inCallback(error, places) */
+	suggest: function (inQuery, inCallback) {
+		var center = this.map.getCenter();
+		/* no language chosen in the app: the system's, as Nominatim gets it from the request */
+		var lang = Prefs.lang || (typeof navigator != "undefined" && navigator.language) || "";
+		lang = String(lang).split(/[-_]/)[0].toLowerCase();
+		var url = (Prefs.osmPhotonUrl || this.photonUrl) + "/api/?" + MapEngines.query({
+			q: inQuery,
+			limit: this.suggestFetch,
+			lat: center.lat.toFixed(5),
+			lon: center.lng.toFixed(5),
+			lang: (this.photonLanguages.indexOf(lang) >= 0) ? lang : "default"
+		});
+		MapEngines.getJSON(url, function (inError, inData) {
+			if (inError) {
+				inCallback(inError);
+				return;
+			}
+			var features = (inData && inData.features) || [];
+			var places = [];
+			var seen = {};
+			for (var i = 0; i < features.length && places.length < this.suggestLimit; i++) {
+				var place = this.placeFromPhoton(features[i]);
+				if (seen.hasOwnProperty(place.formatted_address)) continue;
+				seen[place.formatted_address] = true;
+				places.push(place);
+			}
+			inCallback(null, places);
+		}.bind(this));
+	},
+	placeFromPhoton: function (inFeature) {
+		var p = inFeature.properties || {};
+		var coords = inFeature.geometry.coordinates;
+		var street = p.street ? p.street + (p.housenumber ? " " + p.housenumber : "") : "";
+		var town = [p.postcode, p.city || p.town || p.village].filter(Boolean).join(" ");
+		var name = p.name || street || p.city || p.state || p.country || "";
+		/* the address below the name, without parts that repeat the name or each other */
+		var parts = [];
+		var candidates = [street, p.district, town, p.state, p.country];
+		for (var i = 0; i < candidates.length; i++) {
+			var part = candidates[i];
+			if (part && part != name && parts.indexOf(part) < 0) parts.push(part);
+		}
+		var place = {
+			id: (p.osm_type || "") + p.osm_id,
+			name: name,
+			vicinity: parts.join(", "),
+			formatted_address: [name].concat(parts).join(", "),
+			icon: "assets/lune-marker-red-64-64.png",
+			types: [p.osm_key, p.osm_value],
+			geometry: {
+				location: new MapEngines.LatLng(coords[1], coords[0])
+			}
+		};
+		/* extent: [west, north, east, south] */
+		var e = p.extent;
+		if (e && e.length == 4 && (e[0] != e[2] || e[1] != e[3])) {
+			place.geometry.viewport = {south: Number(e[3]), north: Number(e[1]), west: Number(e[0]), east: Number(e[2])};
+		}
+		return place;
 	},
 	geocode: function (inQuery, inCallback) {
 		this.search(inQuery, inCallback);
