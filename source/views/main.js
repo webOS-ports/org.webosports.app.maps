@@ -119,6 +119,10 @@ enyo.kind({
 			{kind: "onyx.IconButton", name: "zoomIn", value: 1, classes: "button-bottom", src: "assets/zoomin.png", ontap: "setZoomS"},
 			{kind: "onyx.IconButton", name: "zoomOut", value: -1, classes: "button-bottom", src: "assets/zoomout.png", ontap: "setZoomS"}
 		]},
+		/* where north is on a rotated map; a tap turns it back to north up */
+		{name: "mapNorth", classes: "map-north onyx-toolbar zoom-pre3", showing: false, ontap: "northTap", components: [
+			{name: "mapNorthNeedle", classes: "map-north-needle"}
+		]},
 		{name: "mapZoomButtons", classes: "map-zoom-buttons onyx-toolbar zoom-pre3", components: [
 			{kind: "onyx.IconButton", name: "mapZoomIn", value: 1, src: "assets/zoomin.png", ontap: "setZoom"},
 			{kind: "onyx.IconButton", name: "mapZoomOut", value: -1, src: "assets/zoomout.png", ontap: "setZoom"}
@@ -227,6 +231,7 @@ cleanup: function () {
 	Prefs.lastPosLat = mapEngine.getCenter().lat();
 	Prefs.lastPosLng = mapEngine.getCenter().lng();
 	Prefs.lastZoom = mapEngine.getZoom();
+	if (mapEngine.canRotate()) Prefs.lastBearing = mapEngine.getBearing();
 	this.savePrefs();
 	
 	if(enyo.platform.webos) {
@@ -269,7 +274,9 @@ init: function(){
 	mapEngine.createMap(this.$.mapdiv.hasNode(), {
 		zoom: Prefs.lastZoom,
 		center: mapEngine.latLng(Prefs.lastPosLat, Prefs.lastPosLng),
-		mapType: Prefs.mapType
+		mapType: Prefs.mapType,
+		bearing: Prefs.lastBearing || 0,
+		rotateGesture: Prefs.rotateGesture !== false
 	}, this.initAfterIdle.bind(this));
 	this.watchMultiTouch(this.$.mapdiv.hasNode());
 	
@@ -389,6 +396,8 @@ initAfterIdle: function() {
 	
 	mapEngine.on('idle', this.mapIdle.bind(this));
 	mapEngine.on('bounds_changed', this.mapBoundsChanged.bind(this));
+	mapEngine.on('rotate', this.mapRotated.bind(this));
+	this.mapRotated();
 },
 initMainSearch: function(inSender, inEvent) {
 	/* run the engine's place search from the main search box */
@@ -756,6 +765,8 @@ gestureStart: function(inSender, e){
 	mapEngine.once('bounds_changed', this.MapCenterChanged.bind(this));
 	
 	this.gestureinprogress = true;
+	this.gestureTurn = 0;
+	this.gestureTurning = false;
 	this.GestureCenter = mapEngine.getCenter();	
 	this.Zooming = true;
 	this.previouszoom = mapEngine.getZoom();
@@ -787,13 +798,15 @@ gestureChange: function(inSender, e){
 	
 		if (mapEngine.nativeGestures) return;
 		
-		/* ToDo: map rotate upon gesture works... needs to be more tested */
-		//var rotation = 0;
-		
-		var rotation = e.rotation;
-
-		//var rotate = "rotate3d(0,0,1," + rotation + "deg) ";
-		var rotate = "";
+		/* enyo gives the clockwise turn since the start, 0..360; it turns the map once past the threshold, from there on */
+		var rotation = MapRotation.signed(e.rotation || 0);
+		if (mapEngine.canRotate() && mapEngine.rotateGesture) {
+			if (!this.gestureTurning && Math.abs(rotation) >= MapRotation.gestureThreshold) {
+				this.gestureTurning = true;
+				this.gestureTurnFrom = rotation;
+			}
+			if (this.gestureTurning) this.gestureTurn = MapRotation.signed(rotation - this.gestureTurnFrom);
+		}
 
 		if(typeof e.centerX == "undefined" || typeof e.centerY == "undefined") {
 			e.centerX = 0;
@@ -803,12 +816,14 @@ gestureChange: function(inSender, e){
 				e.centerY += e.touches[t].clientY / e.touches.length;
 			}
 		}
-		var transform = rotate + "scale3d(" + e.scale + "," + e.scale + ",1)" + " translate3d(" + (-this.oldeventg.centerX + e.centerX)/e.scale + "px," + (-this.oldeventg.centerY + e.centerY)/e.scale + "px, 0px)";
+		/* moved with the fingers on the screen, turned and scaled around the middle */
+		var transform = "translate3d(" + (-this.oldeventg.centerX + e.centerX) + "px," + (-this.oldeventg.centerY + e.centerY) + "px, 0px) rotate(" + this.gestureTurn + "deg) scale3d(" + e.scale + "," + e.scale + ",1)";
 		this.TilesContainer.style[this.transform + "transform"] = transform;
 
-		// New center position in pixels = starting pixel center of map (with the assumption it hasn't been resized) + (original touch center - current touch center)
-		this.addpaneventg.cx = this.addpaneventg.oldcenter.x + (this.oldeventg.centerX - e.centerX);
-		this.addpaneventg.cy = this.addpaneventg.oldcenter.y + (this.oldeventg.centerY - e.centerY);
+		// New center position in pixels = starting pixel center of map (with the assumption it hasn't been resized) + (original touch center - current touch center), turned back with the map
+		var moved = MapRotation.rotate(this.oldeventg.centerX - e.centerX, this.oldeventg.centerY - e.centerY, -this.gestureTurn);
+		this.addpaneventg.cx = this.addpaneventg.oldcenter.x + moved.x;
+		this.addpaneventg.cy = this.addpaneventg.oldcenter.y + moved.y;
 
 	 	var s = e.scale;
 	 	var z = 0;
@@ -833,9 +848,12 @@ gestureEnd: function(inSender, e){
 	if (mapEngine.nativeGestures) return;
 	this.gestureinprogress = false;
 	
-	mapEngine.setZoom(this.z);
-	
+	/* the new center as seen before the map changes zoom or bearing */
 	var latlng = mapEngine.containerPointToLatLng({x: this.addpaneventg.cx, y: this.addpaneventg.cy});
+	mapEngine.setZoom(this.z);
+	if (this.gestureTurning) mapEngine.setBearing(MapRotation.settle(mapEngine.getBearing() - this.gestureTurn));
+	this.gestureTurning = false;
+	this.gestureTurn = 0;
 	mapEngine.setCenter(latlng);
 	
 },
@@ -1859,8 +1877,29 @@ compassHandler: function (inSender, inEvent) {
 			};
 		
 	} else {
-			this.needleContainer.style[this.transform + "transform"] = "rotate3d(0,0,1," + inEvent.heading + "deg)";		
+			this.deviceHeading = inEvent.heading;
+			this.updateNeedle();
 	};
+},
+
+/* the needle points where the device points, on the map as it is turned */
+updateNeedle: function () {
+	if (!this.needleContainer || this.deviceHeading === undefined) return;
+	this.needleContainer.style[this.transform + "transform"] = "rotate3d(0,0,1," + (this.deviceHeading - mapEngine.getBearing()) + "deg)";
+},
+
+mapRotated: function () {
+	var bearing = mapEngine.getBearing();
+	this.$.mapNorth.setShowing(bearing !== 0);
+	this.$.mapNorthNeedle.applyStyle(this.transform + "transform", "rotate(" + (-bearing) + "deg)");
+	if (currentPos) this.updateCompassPosition(currentPos);
+	this.updateNeedle();
+},
+
+northTap: function (inSender, inEvent) {
+	mapEngine.setBearing(0, true);
+	Prefs.lastBearing = 0;
+	this.savePrefs();
 },
 
 updateCompassPosition: function (latlng) {

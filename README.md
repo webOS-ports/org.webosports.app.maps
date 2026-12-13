@@ -21,6 +21,12 @@ The engine is chosen in Settings > Map engine (the app reloads to switch):
   with at most 4 parallel requests; the OpenStreetMap tile servers do not allow them at all.
 * **Google Maps**: the Google Maps JavaScript API v3 the app always used, with traffic, transit routing and Street View.
 
+Rotation: turn two fingers on the map to rotate it (Settings > Rotate with two fingers turns this off).
+While the map is rotated an arrow above the zoom buttons points north; tap it to go back to north up.
+The OpenStreetMap engine rotates with `source/engines/MapRotation.js`, since Leaflet 1.x cannot rotate
+by itself. Google rotates only vector maps, which need a Map ID created for the API key in the Google
+Cloud Console: enter it in Settings > Google Map ID and relaunch the app.
+
 Engines live in `source/engines/`; a new provider implements the interface documented in
 `source/engines/MapEngine.js` and registers itself with `MapEngines.register()`.
 

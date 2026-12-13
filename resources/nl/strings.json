@@ -356,5 +356,9 @@
 	"Download failed: {error}": "Downloaden mislukt: {error}",
 	"Downloading: {done} of {total} tiles, {size}": "Downloaden: {done} van {total} tegels, {size}",
 	"Zoom {min} to {max}, {count} tiles, {size}": "Zoom {min} tot {max}, {count} tegels, {size}",
-	"Delete": "Verwijderen"
+	"Delete": "Verwijderen",
+	"Rotate with two fingers": "Draaien met twee vingers",
+	"Turn two fingers on the map to rotate it. The arrow above the zoom buttons then shows where north is; tap it to turn the map back to north up.": "Draai twee vingers op de kaart om hem te draaien. De pijl boven de zoomknoppen wijst dan naar het noorden; tik erop om de kaart weer met het noorden boven te zetten.",
+	"Google rotates only vector maps, which need a Map ID. Create a vector Map ID for your API key in the Google Cloud Console and enter it here.": "Google draait alleen vectorkaarten, en die hebben een Map ID nodig. Maak in de Google Cloud Console een vector-Map ID voor uw API-sleutel en vul die hier in.",
+	"Google Map ID": "Google Map ID"
 }

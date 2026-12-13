@@ -357,5 +357,9 @@
 	"Download failed: {error}": "下載失敗：{error}",
 	"Downloading: {done} of {total} tiles, {size}": "正在下載：{done}/{total} 個圖塊，{size}",
 	"Zoom {min} to {max}, {count} tiles, {size}": "縮放 {min} 至 {max}，{count} 個圖塊，{size}",
-	"Delete": "刪除"
+	"Delete": "刪除",
+	"Rotate with two fingers": "雙指旋轉",
+	"Turn two fingers on the map to rotate it. The arrow above the zoom buttons then shows where north is; tap it to turn the map back to north up.": "在地圖上用兩隻手指轉動即可旋轉地圖。縮放按鈕上方的箭咀會指示北方；輕按箭咀可將地圖恢復為北方向上。",
+	"Google rotates only vector maps, which need a Map ID. Create a vector Map ID for your API key in the Google Cloud Console and enter it here.": "Google 只能旋轉向量地圖，而向量地圖需要 Map ID。請在 Google Cloud Console 中為您的 API 金鑰建立向量 Map ID，並在此輸入。",
+	"Google Map ID": "Google Map ID"
 }

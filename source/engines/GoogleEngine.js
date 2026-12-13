@@ -14,6 +14,14 @@ function googleApiKeyUsable(inKey) {
 	return typeof inKey === "string" && /^[A-Za-z0-9_-]+$/.test(inKey) && inKey.indexOf("PLACEHOLDER_") !== 0;
 }
 
+/*
+ * Google rotates only vector maps, and a vector map needs a Map ID made in the
+ * Google Cloud Console for the key (Settings > Google Map ID, Prefs.googleMapId).
+ */
+function googleMapIdUsable(inId) {
+	return typeof inId === "string" && /^[A-Za-z0-9_-]+$/.test(inId);
+}
+
 var GoogleMapEngine = MapEngines.extend({
 	label: "Google Maps",
 	nativeGestures: false,
@@ -49,7 +57,7 @@ var GoogleMapEngine = MapEngines.extend({
 	},
 
 	createMap: function (inDiv, inOptions, inOnReady) {
-		this.map = new google.maps.Map(inDiv, {
+		var options = {
 			zoom: inOptions.zoom,
 			center: inOptions.center,
 			disableDefaultUI: true,
@@ -57,7 +65,17 @@ var GoogleMapEngine = MapEngines.extend({
 			streetViewControl: false,
 			draggable: false,
 			mapTypeId: google.maps.MapTypeId.ROADMAP
-		});
+		};
+		if (this.vectorMapId()) {
+			options.mapId = this.vectorMapId();
+			if (google.maps.RenderingType) options.renderingType = google.maps.RenderingType.VECTOR;
+			options.heading = MapRotation.normalize(inOptions.bearing || 0);
+			/* MainView reads the gestures itself (draggable: false), Google's own would fight it */
+			options.headingInteractionEnabled = false;
+			options.tiltInteractionEnabled = false;
+		}
+		this.rotateGesture = inOptions.rotateGesture !== false;
+		this.map = new google.maps.Map(inDiv, options);
 		this.initCustomMapTypes();
 		this.setMapType(inOptions.mapType);
 
@@ -149,29 +167,73 @@ var GoogleMapEngine = MapEngines.extend({
 				break;
 		}
 	},
+	/* the Map ID the map is made with: read once, a changed preference applies on the next start */
+	vectorMapId: function () {
+		if (this.mapId === undefined) this.mapId = googleMapIdUsable(Prefs.googleMapId) ? Prefs.googleMapId : null;
+		return this.mapId;
+	},
+	/* only a vector map, which needs a Map ID, can turn */
+	canRotate: function () { return !!this.vectorMapId(); },
+	getBearing: function () {
+		return (this.vectorMapId() && this.map) ? MapRotation.normalize(this.map.getHeading() || 0) : 0;
+	},
+	setBearing: function (inBearing, inAnimate) {
+		if (!this.vectorMapId()) return;
+		var heading = MapRotation.normalize(inBearing);
+		if (inAnimate && this.map.moveCamera) {
+			/* moveCamera does not animate; turn in steps along the shorter way */
+			var from = this.getBearing();
+			var change = MapRotation.signed(heading - from);
+			var start = Date.now();
+			var map = this.map;
+			clearInterval(this.turnTimer);
+			this.turnTimer = setInterval(function () {
+				var t = Math.min(1, (Date.now() - start) / MapRotation.animationMs);
+				map.moveCamera({heading: MapRotation.normalize(from + change * (1 - Math.pow(1 - t, 3)))});
+				if (t >= 1) clearInterval(this.turnTimer);
+			}.bind(this), 16);
+			return;
+		}
+		this.map.setHeading(heading);
+	},
+	setRotateGesture: function (inEnabled) { this.rotateGesture = !!inEnabled; },
+	eventName: function (inEvent) {
+		return (inEvent == "rotate") ? "heading_changed" : inEvent;
+	},
 	on: function (inEvent, inHandler) {
-		google.maps.event.addListener(this.map, inEvent, inHandler);
+		google.maps.event.addListener(this.map, this.eventName(inEvent), inHandler);
 	},
 	once: function (inEvent, inHandler) {
-		google.maps.event.addListenerOnce(this.map, inEvent, inHandler);
+		google.maps.event.addListenerOnce(this.map, this.eventName(inEvent), inHandler);
 	},
+	/*
+	 * Screen positions from the map center, so they also hold on a turned
+	 * vector map, where getBounds() is only the box around the screen.
+	 * Tilt is never set, so the map is flat.
+	 */
 	latLngToContainerPoint: function (inLatLng) {
 		var scale = Math.pow(2, this.map.getZoom());
 		var proj = this.map.getProjection();
-		var bounds = this.map.getBounds();
-		var nw = proj.fromLatLngToPoint(new google.maps.LatLng(bounds.getNorthEast().lat(), bounds.getSouthWest().lng()));
+		var center = proj.fromLatLngToPoint(this.map.getCenter());
 		var point = proj.fromLatLngToPoint(inLatLng);
+		/* the world is 256 units wide: take the nearer way around */
+		var dx = point.x - center.x;
+		if (dx > 128) dx -= 256;
+		if (dx < -128) dx += 256;
+		var p = MapRotation.rotate(dx * scale, (point.y - center.y) * scale, -this.getBearing());
+		var div = this.map.getDiv();
 		return {
-			x: Math.floor((point.x - nw.x) * scale),
-			y: Math.floor((point.y - nw.y) * scale)
+			x: Math.floor(div.offsetWidth / 2 + p.x),
+			y: Math.floor(div.offsetHeight / 2 + p.y)
 		};
 	},
 	containerPointToLatLng: function (inPoint) {
 		var scale = Math.pow(2, this.map.getZoom());
 		var proj = this.map.getProjection();
-		var bounds = this.map.getBounds();
-		var nw = proj.fromLatLngToPoint(new google.maps.LatLng(bounds.getNorthEast().lat(), bounds.getSouthWest().lng()));
-		return proj.fromPointToLatLng(new google.maps.Point(inPoint.x / scale + nw.x, inPoint.y / scale + nw.y));
+		var center = proj.fromLatLngToPoint(this.map.getCenter());
+		var div = this.map.getDiv();
+		var p = MapRotation.rotate(inPoint.x - div.offsetWidth / 2, inPoint.y - div.offsetHeight / 2, this.getBearing());
+		return proj.fromPointToLatLng(new google.maps.Point(center.x + p.x / scale, center.y + p.y / scale));
 	},
 	getOverlayContainer: function () {
 		return this.map.getDiv().firstChild.firstChild;

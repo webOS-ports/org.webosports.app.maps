@@ -339,5 +339,9 @@
 	"Download failed: {error}": "Échec du téléchargement : {error}",
 	"Downloading: {done} of {total} tiles, {size}": "Téléchargement : {done} sur {total} tuiles, {size}",
 	"Zoom {min} to {max}, {count} tiles, {size}": "Zoom {min} à {max}, {count} tuiles, {size}",
-	"Delete": "Supprimer"
+	"Delete": "Supprimer",
+	"Rotate with two fingers": "Pivoter avec deux doigts",
+	"Turn two fingers on the map to rotate it. The arrow above the zoom buttons then shows where north is; tap it to turn the map back to north up.": "Tournez deux doigts sur la carte pour la faire pivoter. La flèche au-dessus des boutons de zoom indique alors le nord ; touchez-la pour remettre le nord en haut.",
+	"Google rotates only vector maps, which need a Map ID. Create a vector Map ID for your API key in the Google Cloud Console and enter it here.": "Google ne fait pivoter que les cartes vectorielles, qui nécessitent un Map ID. Créez un Map ID vectoriel pour votre clé API dans la Google Cloud Console et saisissez-le ici.",
+	"Google Map ID": "Map ID Google"
 }

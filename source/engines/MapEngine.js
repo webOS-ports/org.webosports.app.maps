@@ -199,7 +199,7 @@ MapEngines.Base.prototype = {
 		return false;
 	},
 
-	/* inOptions: {center, zoom, mapType}; inOnReady is called once the map has rendered */
+	/* inOptions: {center, zoom, mapType, bearing, rotateGesture}; inOnReady is called once the map has rendered */
 	createMap: function (inDiv, inOptions, inOnReady) {},
 	resize: function () {},
 	getCenter: function () {},
@@ -209,15 +209,27 @@ MapEngines.Base.prototype = {
 	getZoom: function () {},
 	setZoom: function (inZoom) {},
 	fitLatLngs: function (inLatLngs) {},
-	/* the visible area: {south, west, north, east} */
+	/* the visible area: {south, west, north, east}; on a rotated map the box around it */
 	getViewport: function () {},
 	/* viewport as produced by this engine for place.geometry.viewport */
 	fitViewport: function (inViewport) {},
 	setMapType: function (inId) {},
 	setLayer: function (inName, inEnabled) {},
-	/* inEvent: "idle" (move finished) or "bounds_changed" (while moving) */
+	/*
+	 * Rotation (source/engines/MapRotation.js). The bearing is the compass
+	 * direction at the top of the screen, degrees clockwise from north.
+	 * An engine that cannot rotate stays north up and ignores setBearing.
+	 */
+	canRotate: function () { return false; },
+	getBearing: function () { return 0; },
+	/* inAnimate: turn smoothly, e.g. back to north up */
+	setBearing: function (inBearing, inAnimate) {},
+	/* turning two fingers on the map rotates it */
+	setRotateGesture: function (inEnabled) {},
+	/* inEvent: "idle" (move finished), "bounds_changed" (while moving) or "rotate" (the bearing changed) */
 	on: function (inEvent, inHandler) {},
 	once: function (inEvent, inHandler) {},
+	/* screen positions relative to the map container, rotation included */
 	latLngToContainerPoint: function (inLatLng) {},
 	containerPointToLatLng: function (inPoint) {},
 	/* element that overlays like the compass are appended to */

@@ -104,12 +104,17 @@ MapEngines.register("osm", MapEngines.extend({
 	createMap: function (inDiv, inOptions, inOnReady) {
 		this.map = L.map(inDiv, {
 			zoomControl: false,
-			attributionControl: false
+			attributionControl: false,
+			/* routes and circles are drawn this much beyond the screen on each side, so the corners of a rotated map have them too */
+			renderer: L.svg({padding: 1})
 		});
+		this.rotation = new MapRotation.Leaflet(this.map);
+		this.rotation.setGestures(inOptions.rotateGesture !== false);
 		/* bottom right belongs to the pullout grabber, keep the attribution visible */
 		L.control.attribution({position: "bottomleft", prefix: '<a href="https://leafletjs.com">Leaflet</a>'}).addTo(this.map);
 		this.updateScale();
 		this.map.setView(this.toLeaflet(inOptions.center), inOptions.zoom);
+		this.rotation.setBearing(inOptions.bearing || 0);
 		this.setMapType(inOptions.mapType);
 		this.overlays = {
 			transit: this.tiles("https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png", {
@@ -156,7 +161,11 @@ MapEngines.register("osm", MapEngines.extend({
 	getCenter: function () { return this.fromLeaflet(this.map.getCenter()); },
 	setCenter: function (inLatLng) { this.map.setView(this.toLeaflet(inLatLng), this.map.getZoom(), {animate: false}); },
 	panTo: function (inLatLng) { this.map.panTo(this.toLeaflet(inLatLng)); },
-	panBy: function (inX, inY) { this.map.panBy([inX, inY]); },
+	/* a screen offset, turned into the map frame Leaflet pans in */
+	panBy: function (inX, inY) {
+		var offset = MapRotation.rotate(inX, inY, this.rotation.getBearing());
+		this.map.panBy([offset.x, offset.y]);
+	},
 	/* while a zoom animates getZoom() still reports the old level, so repeated taps on +/- would get lost */
 	getZoom: function () { return (this.targetZoom !== null && this.targetZoom !== undefined) ? this.targetZoom : this.map.getZoom(); },
 	setZoom: function (inZoom) {
@@ -221,8 +230,23 @@ MapEngines.register("osm", MapEngines.extend({
 	refreshOffline: function () {
 		if (this.offlineShown) this.showOffline(true);
 	},
+	canRotate: function () { return true; },
+	getBearing: function () { return this.rotation ? this.rotation.getBearing() : 0; },
+	setBearing: function (inBearing, inAnimate) { if (this.rotation) this.rotation.setBearing(inBearing, inAnimate); },
+	setRotateGesture: function (inEnabled) { if (this.rotation) this.rotation.setGestures(inEnabled); },
+	/* the box around the screen's corners: Leaflet's getBounds() is the unrotated frame */
+	getBounds: function () {
+		if (!this.rotation || !this.rotation.getBearing()) return this.map.getBounds();
+		var size = this.map.getSize();
+		var corners = [[0, 0], [size.x, 0], [size.x, size.y], [0, size.y]];
+		var bounds = L.latLngBounds([]);
+		for (var i = 0; i < corners.length; i++) {
+			bounds.extend(this.map.containerPointToLatLng(this.rotation.fromScreen(L.point(corners[i][0], corners[i][1]))));
+		}
+		return bounds;
+	},
 	getViewport: function () {
-		var b = this.map.getBounds();
+		var b = this.getBounds();
 		return {south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast()};
 	},
 	setLayer: function (inName, inEnabled) {
@@ -235,6 +259,7 @@ MapEngines.register("osm", MapEngines.extend({
 		}
 	},
 	eventName: function (inEvent) {
+		/* "rotate" is fired by MapRotation.Leaflet under its own name */
 		return (inEvent == "idle") ? "moveend" : (inEvent == "bounds_changed") ? "move" : inEvent;
 	},
 	on: function (inEvent, inHandler) {
@@ -244,11 +269,11 @@ MapEngines.register("osm", MapEngines.extend({
 		this.map.once(this.eventName(inEvent), function () { inHandler(); });
 	},
 	latLngToContainerPoint: function (inLatLng) {
-		var point = this.map.latLngToContainerPoint(this.toLeaflet(inLatLng));
+		var point = this.rotation.toScreen(this.map.latLngToContainerPoint(this.toLeaflet(inLatLng)));
 		return {x: Math.floor(point.x), y: Math.floor(point.y)};
 	},
 	containerPointToLatLng: function (inPoint) {
-		return this.fromLeaflet(this.map.containerPointToLatLng(L.point(inPoint.x, inPoint.y)));
+		return this.fromLeaflet(this.map.containerPointToLatLng(this.rotation.fromScreen(L.point(inPoint.x, inPoint.y))));
 	},
 	getOverlayContainer: function () {
 		return this.map.getContainer();
@@ -500,7 +525,7 @@ MapEngines.register("osm", MapEngines.extend({
 		this.search(inQuery, inCallback);
 	},
 	search: function (inQuery, inCallback) {
-		var bounds = this.map.getBounds();
+		var bounds = this.getBounds();
 		var url = (Prefs.osmNominatimUrl || this.nominatimUrl) + "/search?" + MapEngines.query({
 			format: "jsonv2",
 			q: inQuery,
