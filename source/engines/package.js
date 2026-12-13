@@ -1,5 +1,6 @@
 enyo.depends(
 	"MapEngine.js",
+	"MapRotation.js",
 	"OfflineAreas.js",
 	"OfflineStyle.js",
 	"TileStore.js",

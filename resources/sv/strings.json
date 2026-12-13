@@ -372,5 +372,9 @@
 	"Download failed: {error}": "Hämtningen misslyckades: {error}",
 	"Downloading: {done} of {total} tiles, {size}": "Hämtar: {done} av {total} rutor, {size}",
 	"Zoom {min} to {max}, {count} tiles, {size}": "Zoom {min} till {max}, {count} rutor, {size}",
-	"Delete": "Ta bort"
+	"Delete": "Ta bort",
+	"Rotate with two fingers": "Rotera med två fingrar",
+	"Turn two fingers on the map to rotate it. The arrow above the zoom buttons then shows where north is; tap it to turn the map back to north up.": "Vrid två fingrar på kartan för att rotera den. Pilen ovanför zoomknapparna visar då var norr är; tryck på den för att vrida tillbaka kartan med norr uppåt.",
+	"Google rotates only vector maps, which need a Map ID. Create a vector Map ID for your API key in the Google Cloud Console and enter it here.": "Google roterar bara vektorkartor, och de behöver ett Map ID. Skapa ett vektor-Map ID för din API-nyckel i Google Cloud Console och ange det här.",
+	"Google Map ID": "Google Map ID"
 }

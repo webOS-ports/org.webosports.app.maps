@@ -375,5 +375,9 @@
 	"Download failed: {error}": "Stahování selhalo: {error}",
 	"Downloading: {done} of {total} tiles, {size}": "Stahování: {done} z {total} dlaždic, {size}",
 	"Zoom {min} to {max}, {count} tiles, {size}": "Přiblížení {min} až {max}, {count} dlaždic, {size}",
-	"Delete": "Smazat"
+	"Delete": "Smazat",
+	"Rotate with two fingers": "Otáčení dvěma prsty",
+	"Turn two fingers on the map to rotate it. The arrow above the zoom buttons then shows where north is; tap it to turn the map back to north up.": "Otočením dvou prstů na mapě ji natočíte. Šipka nad tlačítky přiblížení pak ukazuje, kde je sever; klepnutím na ni otočíte mapu zpět severem nahoru.",
+	"Google rotates only vector maps, which need a Map ID. Create a vector Map ID for your API key in the Google Cloud Console and enter it here.": "Google otáčí pouze vektorové mapy, které potřebují Map ID. Vytvořte vektorové Map ID pro svůj klíč API v Google Cloud Console a zadejte ho sem.",
+	"Google Map ID": "Google Map ID"
 }

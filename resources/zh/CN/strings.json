@@ -312,5 +312,9 @@
 	"Downloading: {done} of {total} tiles, {size}": "正在下载：{done}/{total} 个图块，{size}",
 	"Zoom {min} to {max}, {count} tiles, {size}": "缩放 {min} 至 {max}，{count} 个图块，{size}",
 	"Delete": "删除",
-	"Show": "显示"
+	"Show": "显示",
+	"Rotate with two fingers": "双指旋转",
+	"Turn two fingers on the map to rotate it. The arrow above the zoom buttons then shows where north is; tap it to turn the map back to north up.": "在地图上用两根手指转动即可旋转地图。缩放按钮上方的箭头会指示北方；轻点箭头可将地图恢复为北方朝上。",
+	"Google rotates only vector maps, which need a Map ID. Create a vector Map ID for your API key in the Google Cloud Console and enter it here.": "Google 只能旋转矢量地图，而矢量地图需要 Map ID。请在 Google Cloud Console 中为您的 API 密钥创建矢量 Map ID，并在此处输入。",
+	"Google Map ID": "Google Map ID"
 }

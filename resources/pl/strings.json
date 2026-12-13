@@ -296,5 +296,9 @@
 	"Downloading: {done} of {total} tiles, {size}": "Pobieranie: {done} z {total} kafelków, {size}",
 	"Zoom {min} to {max}, {count} tiles, {size}": "Powiększenie {min}–{max}, {count} kafelków, {size}",
 	"Delete": "Usuń",
-	"Show": "Pokaż"
+	"Show": "Pokaż",
+	"Rotate with two fingers": "Obracanie dwoma palcami",
+	"Turn two fingers on the map to rotate it. The arrow above the zoom buttons then shows where north is; tap it to turn the map back to north up.": "Obróć dwa palce na mapie, aby ją obrócić. Strzałka nad przyciskami powiększenia pokazuje wtedy północ; dotknij jej, aby ustawić mapę z powrotem północą do góry.",
+	"Google rotates only vector maps, which need a Map ID. Create a vector Map ID for your API key in the Google Cloud Console and enter it here.": "Google obraca tylko mapy wektorowe, które wymagają identyfikatora Map ID. Utwórz wektorowy Map ID dla swojego klucza API w Google Cloud Console i wpisz go tutaj.",
+	"Google Map ID": "Google Map ID"
 }

@@ -873,6 +873,49 @@ background-size: 100% 3600%;
 	margin: 4px auto;
 }
 
+/* above the zoom buttons, only while the map is rotated; the needle points north */
+.map-north {
+	position: absolute;
+	right: 8px;
+	top: 50%;
+	margin-top: -102px;
+	width: 34px;
+	height: 34px;
+	padding: 2px;
+	z-index: 20;
+	border-radius: 20px;
+	opacity: 0.9;
+	box-sizing: content-box;
+}
+
+.map-north-needle {
+	width: 32px;
+	height: 32px;
+	margin: 1px;
+	background: url(../../assets/north-arrow.svg) center center no-repeat;
+	background-size: 32px 32px;
+}
+
+/* MapRotation.Leaflet turns this pane, Leaflet's map pane is inside it and the controls stay outside */
+.leaflet-rotate-pane {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 100%;
+	height: 100%;
+}
+
+/* a text field on its own line under its label, like the pickers */
+.settings .settings-row > .settings-text-input {
+	flex: 1 0 100%;
+	margin: 6px 0 0 0;
+	box-sizing: border-box;
+}
+
+.settings .settings-row > .settings-text-input > input {
+	width: 100%;
+}
+
 /* route alternatives in the directions panel */
 .route-choices {
 	display: flex;

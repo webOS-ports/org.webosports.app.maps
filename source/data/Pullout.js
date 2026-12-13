@@ -207,6 +207,17 @@ enyo.kind({
 								]}
 							]}
 						]},
+						{kind: "SettingsItem", label: $L("Rotate with two fingers"), showing: false, icon: "assets/help.png", help: $L("Turn two fingers on the map to rotate it. The arrow above the zoom buttons then shows where north is; tap it to turn the map back to north up."), name: "rotateGesture", defaultKind: "onyx.ToggleButton", onChange: "rotateGestureChange", onIconTap: "settingsHelp"},
+						{name: "googleMapIdRow", showing: false, components: [
+							{classes: "settings-row", components: [
+								{kind: "Image", src: "assets/help.png", classes: "labeled-item-icon", ontap: "settingsHelp", help: $L("Google rotates only vector maps, which need a Map ID. Create a vector Map ID for your API key in the Google Cloud Console and enter it here.")},
+								{kind: "Control", content: $L("Google Map ID")},
+								{kind: "onyx.InputDecorator", classes: "settings-text-input", components: [
+									{kind: "onyx.Input", name: "googleMapId", onchange: "googleMapIdChange"}
+								]},
+								{name: "googleMapIdNotice", showing: false, kind: "Control", classes: "settings-notice", content: $L("Relaunch the app to apply the change!")}
+							]}
+						]},
 						{kind: "SettingsItem", label: $L("High DPI tiles"), showing: true, icon: "assets/help.png", help: $L("It uses the tiles for high-dpi devices (e.g. HP Pre3). Only for Google map types."), name: "retina", showing: false, defaultKind: "onyx.ToggleButton", onChange: "retinaTiles", onIconTap: "settingsHelp"},
 						{kind: "SettingsItem", label: $L("Offline map tiles"), showing: false, icon: "assets/help.png", help: $L("Keeps the map tiles you have looked at, up to about 50 MB, so those areas still show without a network connection. Nothing is downloaded in advance."), name: "offlineTiles", defaultKind: "onyx.ToggleButton", onChange: "offlineTilesChange", onIconTap: "settingsHelp"},
 						{kind: "SettingsItem", label: $L("Smart caching"), showing: false, icon: "assets/help.png", help: $L("Enables smart caching, tiles are loaded from local storage and every new tile is saved to local storage for future use. Needs restart."), name: "OSMMapCache", defaultKind: "onyx.ToggleButton", onChange: "cacheOSM", onIconTap: "settingsHelp"},
@@ -414,6 +425,11 @@ enyo.kind({
 	this.$.avoidTollsToggle.setShowing(!!mapEngine.routeOptions.avoidTolls);
 	this.$.avoidHighwaysToggle.setShowing(!!mapEngine.routeOptions.avoidHighways);
 	this.$.retina.setShowing(mapEngine.id == "google");
+	this.$.rotateGesture.setShowing(mapEngine.canRotate());
+	this.$.rotateGesture.value = Prefs.rotateGesture !== false;
+	this.$.rotateGesture.inputChanged();
+	this.$.googleMapIdRow.setShowing(mapEngine.id == "google");
+	this.$.googleMapId.setValue(Prefs.googleMapId || "");
     
 		/* Sets the Language picker */
 		try {
@@ -614,6 +630,21 @@ enyo.kind({
 	},
 	GPSUpdateInterval: function(inSender, inEvent) {
 		this.doSavePrefs({prefs: {GPSinterval: inEvent.selected.value}});
+	},
+	rotateGestureChange: function(inSender, inEvent) {
+		this.doSavePrefs({prefs: {rotateGesture: inSender.getValue()}});
+		mapEngine.setRotateGesture(inSender.getValue());
+	},
+	/* the map is created with it, so it takes effect on the next start */
+	googleMapIdChange: function(inSender, inEvent) {
+		var id = String(inSender.getValue() || "").replace(/^\s+|\s+$/g, "");
+		if (id && !googleMapIdUsable(id)) {
+			inSender.setValue(Prefs.googleMapId || "");
+			return;
+		}
+		if (id == (Prefs.googleMapId || "")) return;
+		this.doSavePrefs({prefs: {googleMapId: id}});
+		this.$.googleMapIdNotice.show();
 	},
 	offlineTilesChange: function(inSender, inEvent) {
 		this.doSavePrefs({prefs: {offlineTiles: inSender.getValue()}});
