@@ -21,7 +21,7 @@ enyo.kind({
 						{kind: "onyx.ToggleIconButton", description: $L("origin"), classes: "toggleicon-in-fittable", name: "bookmarkA", src: "assets/menu-icon-bookmark.png", ontap: "bookmarkSelect"},
 						{name: "directionBoxA", showing: true, fit: true, kind: "onyx.InputDecorator", layoutKind: 'FittableColumnsLayout', components: [
 							//{kind: "onyx.Icon", classes: "direction-img", src: "assets/flagA.png"},
-							{name: "directionStart", what: "origin", selectOnFocus: true, fit: true, classes: "truncating-text search-input", kind: "onyx.Input", placeholder: "Starting Location", onfocus: "bindAutocompleter"}
+							{name: "directionStart", what: "origin", selectOnFocus: true, fit: true, classes: "truncating-text search-input", kind: "onyx.Input", placeholder: "Starting Location", oninput: "directionTyped", onfocus: "bindAutocompleter"}
 						]},
 						{kind: "onyx.IconButton", name: "swapDirections", src: "assets/menu-icon-swap.png", ontap: "swapDirections"},
 						{kind:"onyx.Button", content: "Close", classes: "onyx-dark direct-button", ontap: "toggleSearchDirections"}
@@ -31,7 +31,7 @@ enyo.kind({
 						{kind: "onyx.ToggleIconButton", description: $L("destination"), classes: "toggleicon-in-fittable", name: "bookmarkB", src: "assets/menu-icon-bookmark.png", ontap: "bookmarkSelect"},
 						{name: "directionBoxB", showing: true, fit: true, kind: "onyx.InputDecorator", layoutKind: 'FittableColumnsLayout', components: [
 							//{kind: "onyx.Icon", classes: "direction-img", src: "assets/flagB.png"},
-							{name: "directionEnd", what: "destination", selectOnFocus: true, fit: true, classes: "truncating-text search-input", kind: "onyx.Input", placeholder: "Ending Location", onchange: "codeDirection", onfocus: "bindAutocompleter"}
+							{name: "directionEnd", what: "destination", selectOnFocus: true, fit: true, classes: "truncating-text search-input", kind: "onyx.Input", placeholder: "Ending Location", oninput: "directionTyped", onfocus: "bindAutocompleter"}
 							
 						]},
 						{kind:"onyx.Button", name: "getDirectButton", disabled: false, content: "Go", classes: "onyx-blue direct-button", ontap: "calcRoute"},
@@ -590,13 +590,26 @@ toggleSearchDirections: function(inSender, inEvent) {
 	this.$.buttonsBox.setShowing(this.$.searchBox.getShowing() || (this.$.directBoxResult.getShowing()));
 
 	if ((this.$.directionStart.getValue() == "")) {
-			this.directRequest.origin = currentPos;
+			/* calcRoute takes the position then, and waits for the first fix if there is none yet */
+			this.directRequest.origin = this.myLocationMarker ? currentPos : null;
 			this.$.directionStart.setValue($L("My Location"));
+			this.$.directionStart.typed = false;
 		};
 		
 	if ((this.$.searchLocation.getValue() != "") && !frompop) {
-			this.directRequest.destination = this.$.searchLocation.place.geometry.location;
-			this.$.directionEnd.setValue(this.$.searchLocation.place.name);
+			var searched = this.$.searchLocation.place;
+			if (searched && searched.geometry) {
+				this.directRequest.destination = searched.geometry.location;
+				this.$.directionEnd.setValue(searched.name);
+				this.$.directionEnd.place = searched;
+				this.$.directionEnd.typed = false;
+			} else {
+				/* typed in the search field and never looked up: Go does that */
+				this.directRequest.destination = null;
+				this.$.directionEnd.setValue(this.$.searchLocation.getValue());
+				this.$.directionEnd.place = null;
+				this.$.directionEnd.typed = true;
+			}
 		};
 		
 	this.$.keyDownSignal.onkeydown = this.$.searchBox.getShowing() ? "handleKeyDown" : "";
@@ -643,7 +656,9 @@ firstLocationSuccess: function(inSender, inData) {
 	
 		var size = 42*window.devicePixelRatio;
 		
-		this.statusPanel("Current location found...", 3);
+		/* the service's last position, from before this start: shown, but no place to plan a route from */
+		this.positionOld = DirectionFields.fixIsOld(inData.timestamp, Date.now());
+		this.statusPanel(this.positionOld ? $L("Last known location, waiting for your position ...") : "Current location found...", this.positionOld ? 10 : 3);
 		
 		if (enyo.platform.webos) mapEngine.getOverlayContainer().appendChild(this.compassContainer);
 		
@@ -697,6 +712,9 @@ firstLocationSuccess: function(inSender, inData) {
 		var destination = this.pendingRouteTo;
 		this.pendingRouteTo = null;
 		this.routeToPlace(destination);
+	} else if (this.pendingCalcRoute && !this.positionOld) {
+		this.pendingCalcRoute = false;
+		this.calcRoute();
 	};
 	
 	this.myLocationMarker.onClick(this.MarkerClick.bind(this, this.myLocationMarker));
@@ -713,6 +731,14 @@ trackingLocationSuccess: function(inSender, inData) {
 	this.circle.setCenter(currentPos);
 	this.circle.setRadius(inData.coords.accuracy); // update accuracy circle
 	this.updateCompassPosition(currentPos);
+	if (this.positionOld && !DirectionFields.fixIsOld(inData.timestamp, Date.now())) {
+		this.positionOld = false;
+		this.statusPanel("Current location found...", 3);
+	}
+	if (this.pendingCalcRoute && !this.positionOld) {
+		this.pendingCalcRoute = false;
+		this.calcRoute();
+	}
 	if (Guidance.active) this.guidanceUpdate();
 },
 
@@ -969,6 +995,9 @@ clearMap: function (inSender, inEvent) {
 	this.$.directionEnd.setValue("");
 	this.$.directionStart.place = null;
 	this.$.directionEnd.place = null;
+	this.$.directionStart.typed = false;
+	this.$.directionEnd.typed = false;
+	this.pendingCalcRoute = false;
 	this.$.pullout.clearDirectData([]);
 	
 	this.toggleSearchDirections();
@@ -1403,6 +1432,8 @@ routeToPlace: function(inPlace) {
 	this.directRequest.destination = inPlace.geometry.location;
 	this.$.directionEnd.setValue(inPlace.name);
 	this.$.directionEnd.place = inPlace;
+	this.$.directionStart.typed = false;
+	this.$.directionEnd.typed = false;
 	this.$.getDirectButton.setDisabled(false);
 	this.calcRoute();
 },
@@ -1417,10 +1448,13 @@ swapDirections: function(inSender, inEvent) {
 
 	var startValue = this.$.directionStart.getValue();
 	var startPlace = this.$.directionStart.place;
+	var startTyped = this.$.directionStart.typed;
 	this.$.directionStart.setValue(this.$.directionEnd.getValue());
 	this.$.directionStart.place = this.$.directionEnd.place;
+	this.$.directionStart.typed = this.$.directionEnd.typed;
 	this.$.directionEnd.setValue(startValue);
 	this.$.directionEnd.place = startPlace;
+	this.$.directionEnd.typed = startTyped;
 
 	this.$.getDirectButton.setDisabled(false);
 	return true;
@@ -1478,9 +1512,62 @@ SelectedDirectAutocomplete: function(inSender, places) {
 
 		inSender.place = places[0];
 		inSender.setValue(places[0].name);
+		inSender.typed = false;
 		
 		this.directRequest[inSender.what] = inSender.place.geometry.location;
 		this.$.getDirectButton.setDisabled(false);
+},
+
+/* typed in a directions field: what it held is gone, Go looks the text up (see DirectionFields.js) */
+directionTyped: function(inSender, inEvent) {
+	inSender.typed = true;
+	inSender.place = null;
+	this.directRequest[inSender.what] = null;
+	this.$.getDirectButton.setDisabled(false);
+},
+
+/* the route request's origin and destination from the two fields; false when Go has to wait:
+   for the first fix, or for a typed text's search, which calls calcRoute again */
+resolveDirections: function() {
+	var fields = [this.$.directionStart, this.$.directionEnd];
+	for (var i = 0; i < fields.length; i++) {
+		var field = fields[i];
+		var need = DirectionFields.need(field.getValue(), field.typed, this.directRequest[field.what],
+			field.what == "origin", $L("My Location"));
+		if (need == "position") {
+			/* currentPos is a placeholder until the first fix, the marker is what tells (as routeToPlace) */
+			if (!this.myLocationMarker || this.positionOld) {
+				this.pendingCalcRoute = true;
+				this.statusPanel($L("Waiting for your position to plan the route ..."), 10);
+				return false;
+			}
+			/* the position now, not the one from when the fields were opened */
+			this.directRequest[field.what] = currentPos;
+			field.setValue($L("My Location"));
+			field.typed = false;
+		} else if (need == "search") {
+			this.searchDirection(field);
+			return false;
+		} else if (need == "empty") {
+			this.info($L("Request is not complete, be sure that the Origin and Destination is set properly and try it again."));
+			return false;
+		}
+	}
+	return true;
+},
+
+searchDirection: function(inField) {
+	var query = inField.getValue();
+	mapEngine.geocode(query, function(inError, inPlaces) {
+		/* typed on since, or cleared: this answer is not the field's any more */
+		if (inField.getValue() != query) return;
+		if (inError || !inPlaces || !inPlaces.length || !inPlaces[0].geometry) {
+			this.info($L("Search failed: ") + query + ": " + $L(String(inError || "No results")));
+			return;
+		}
+		this.SelectedDirectAutocomplete(inField, inPlaces);
+		this.calcRoute();
+	}.bind(this));
 },
 
 directOptions: function(inSender, inEvent) {
@@ -1523,7 +1610,9 @@ setupDirectionService: function () {
 },
 
 calcRoute: function() {
-	
+
+	if (!this.resolveDirections()) return;
+
 	if (!(this.directRequest.origin == undefined || this.directRequest.destination == undefined)) {
 		
 		//reset the route index to the first route
@@ -1689,6 +1778,7 @@ guidanceReroute: function() {
 	this.directRequest.waypoints = this.directRequest.waypoints.slice(Guidance.stopsPassed());
 	this.$.pullout.setStops(this.directRequest.waypoints);
 	this.$.directionStart.setValue($L("My Location"));
+	this.$.directionStart.typed = false;
 	this.$.getDirectButton.setDisabled(false);
 	this.calcRoute();
 },
@@ -1718,12 +1808,14 @@ fillDirectField: function (inSender, place) {
 		this.$.bookmarkB.setValue(false);
 		this.$.directionEnd.setValue(place.name);
 		this.$.directionEnd.place = place;
+		this.$.directionEnd.typed = false;
 		this.directRequest.destination = place.geometry.location;
 	 };
 	if (this.$.bookmarkA.getValue()) { 
 		this.$.bookmarkA.setValue(false);
 		this.$.directionStart.setValue(place.name);
 		this.$.directionStart.place = place;
+		this.$.directionStart.typed = false;
 		this.directRequest.origin = place.geometry.location;
 	}; 
 	
@@ -1830,6 +1922,8 @@ routeFromTo: function (inSender, inEvent) {
 	
 	this.directRequest[what] = this.lastClickedMarker.place.geometry.location;
 	this.$[whatbox].setValue(this.lastClickedMarker.place.name);
+	this.$[whatbox].place = this.lastClickedMarker.place;
+	this.$[whatbox].typed = false;
 
 	this.toggleSearchDirections("routeFromTo");
 },

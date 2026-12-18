@@ -324,6 +324,7 @@
 	"Updated": "已更新",
 	"Use MapTool cache": "使用 MapTool 快取",
 	"Waiting for your position to plan the route ...": "正在等待您的位置以規劃路線 ...",
+	"Last known location, waiting for your position ...": "上次已知位置，正在等待您的位置 ...",
 	"Yandex Maps": "Yandex 地圖",
 	"You have arrived": "您已抵達",
 	"destination": "目的地",

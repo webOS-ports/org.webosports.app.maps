@@ -305,6 +305,7 @@
 	"Updated": "Mis à jour",
 	"Use MapTool cache": "Utiliser le cache MapTool",
 	"Waiting for your position to plan the route ...": "En attente de votre position pour calculer l'itinéraire ...",
+	"Last known location, waiting for your position ...": "Dernière position connue, en attente de votre position ...",
 	"Yandex Maps": "Yandex Maps",
 	"You have arrived": "Vous êtes arrivé",
 	"destination": "destination",
