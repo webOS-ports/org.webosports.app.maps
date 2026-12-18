@@ -32,7 +32,7 @@
     },
     "scripts": {
         "test": "npm run test:unit",
-        "test:unit": "node --test tests/unit/engines.test.js tests/unit/https.test.js tests/unit/offline.test.js tests/unit/rotation.test.js",
+        "test:unit": "node --test tests/unit/engines.test.js tests/unit/https.test.js tests/unit/offline.test.js tests/unit/rotation.test.js tests/unit/directions.test.js",
         "test:smoke": "tests/smoke/run.sh"
     },
     "dependencies": {}

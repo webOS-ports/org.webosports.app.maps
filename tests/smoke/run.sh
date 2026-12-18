@@ -26,5 +26,6 @@ sleep 1
 status=0
 node "$ROOT/tests/smoke/touch.test.js" "http://127.0.0.1:$PORT/index.html" || status=$?
 node "$ROOT/tests/smoke/rotation.test.js" "http://127.0.0.1:$PORT/index.html" $1 || status=$?
+node "$ROOT/tests/smoke/directions.test.js" "http://127.0.0.1:$PORT/index.html" $1 || status=$?
 node "$ROOT/tests/smoke/app.test.js" "http://127.0.0.1:$PORT/index.html" $1 || status=$?
 exit $status

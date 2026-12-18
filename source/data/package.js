@@ -12,5 +12,6 @@ enyo.depends(
 	"SavedPlaces.js",
 	"Share.js",
 	"Guidance.js",
+	"DirectionFields.js",
 	"Pullout.js"
 );
