@@ -36,6 +36,9 @@ MapEngines.register("osm", MapEngines.extend({
 	/* typing pause before asking for suggestions, and the shortest query worth asking */
 	suggestDelay: 350,
 	suggestMinLength: 3,
+	/* the list stays this long (ms) after the field lost the focus, and a finger may move this far (px) and still choose */
+	suggestBlurDelay: 300,
+	suggestTapSlop: 12,
 	suggestLimit: 6,
 	/* asked for, more than shown: a station or a street often comes as several OSM objects with the same name and address */
 	suggestFetch: 12,
@@ -348,8 +351,10 @@ MapEngines.register("osm", MapEngines.extend({
 		list.style.display = "none";
 		document.body.appendChild(list);
 
+		var blurTimer = null;
 		var hide = function () {
 			clearTimeout(timer);
+			clearTimeout(blurTimer);
 			generation++;
 			items = [];
 			selected = -1;
@@ -364,6 +369,12 @@ MapEngines.register("osm", MapEngines.extend({
 		};
 		var choose = function (inPlace) {
 			hide();
+			/*
+			 * Leave the field first: an on-screen keyboard still composing the
+			 * typed word would put it back over the name, and the keyboard is
+			 * not needed any more.
+			 */
+			if (document.activeElement == inInputNode) inInputNode.blur();
 			inInputNode.value = inPlace.name;
 			inOnPlaces([inPlace]);
 			/* the same as leaving the field after typing: the main search shows its clear button */
@@ -388,6 +399,28 @@ MapEngines.register("osm", MapEngines.extend({
 			}, false);
 			div.addEventListener("click", function () {
 				choose(inPlace);
+			}, false);
+			/*
+			 * A finger: chosen when it lifts where it came down. Not every
+			 * touch ends in a click (the field can lose the focus to the
+			 * touch, and a finger that slides a little gets none).
+			 */
+			var from = null;
+			div.addEventListener("touchstart", function (inEvent) {
+				var touch = inEvent.changedTouches[0];
+				from = (inEvent.touches.length == 1) ? {x: touch.clientX, y: touch.clientY} : null;
+			}, false);
+			div.addEventListener("touchend", function (inEvent) {
+				var touch = inEvent.changedTouches[0];
+				var near = from && Math.abs(touch.clientX - from.x) < engine.suggestTapSlop && Math.abs(touch.clientY - from.y) < engine.suggestTapSlop;
+				from = null;
+				if (!near) return;
+				/* no click after this one */
+				inEvent.preventDefault();
+				choose(inPlace);
+			}, false);
+			div.addEventListener("touchcancel", function () {
+				from = null;
 			}, false);
 			div.addEventListener("mouseover", function () {
 				highlight(inIndex);
@@ -458,7 +491,13 @@ MapEngines.register("osm", MapEngines.extend({
 				break;
 			}
 		}, false);
-		inInputNode.addEventListener("blur", hide, false);
+		/* not at once: a touch on a suggestion can take the focus before it is over */
+		inInputNode.addEventListener("blur", function () {
+			clearTimeout(timer);
+			generation++;
+			clearTimeout(blurTimer);
+			blurTimer = setTimeout(hide, engine.suggestBlurDelay);
+		}, false);
 	},
 	/* places for a partly typed query, near the map center; inCallback(error, places) */
 	suggest: function (inQuery, inCallback) {

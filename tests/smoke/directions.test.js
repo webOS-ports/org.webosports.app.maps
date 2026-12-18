@@ -135,6 +135,63 @@ async function waitFor(page, fn, timeout = 30000) {
 	s = await page.evaluate(state);
 	check('and plans nothing', !s.routed && s.destination === null, s);
 
+	// Suggestions, picked with a finger
+	await page.evaluate(`(function(v){ v.$.infoDialog.hide(); v.clearMap(); if (!v.$.directBox.showing) v.toggleSearchDirections(v.$.directionButton); })(${view})`);
+	const endId = '#' + await page.evaluate(`${view}.$.directionEnd.hasNode().id`);
+	const suggestion = `(function(){ var l = [].filter.call(document.querySelectorAll('.osm-suggestions'), function(x){ return x.style.display == 'block'; })[0]; if (!l) return null; var r = l.firstChild.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2, name: l.firstChild.firstChild.textContent}; })()`;
+	const client = await page.createCDPSession();
+	const picked = `(function(v){ var f = v.$.directionEnd; return {value: f.getValue(), typed: !!f.typed, place: f.place ? f.place.name : null, set: !!v.directRequest.destination, focused: document.activeElement == f.hasNode()}; })(${view})`;
+
+	await type('directionEnd', 'Station Utrecht');
+	await waitFor(page, suggestion, 15000);
+	let first = await page.evaluate(suggestion);
+	check('typing shows suggestions', first && first.name.length > 0, first);
+	await page.touchscreen.tap(first.x, first.y);
+	await new Promise((r) => setTimeout(r, 800));
+	let p = await page.evaluate(picked);
+	check('a tap on a suggestion fills in its whole name', p.value == first.name && p.value != 'Station Utrecht' && !p.typed && p.place == first.name && p.set, p);
+	check('and leaves the field, so the keyboard goes', !p.focused, p);
+
+	// a finger that takes the focus from the field as it comes down, and gets no click
+	await type('directionEnd', 'Station Amersfoort');
+	await waitFor(page, suggestion, 15000);
+	first = await page.evaluate(suggestion);
+	await client.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: first.x, y: first.y}]});
+	await page.evaluate((id) => document.querySelector(id).blur(), endId);
+	await client.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: first.x + 4, y: first.y + 3}]});
+	await new Promise((r) => setTimeout(r, 120));
+	await client.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+	await new Promise((r) => setTimeout(r, 800));
+	p = await page.evaluate(picked);
+	check('a touch that blurs the field still chooses', first && p.value == first.name && !p.typed && p.set, {first, p});
+
+	// a keyboard still composing the typed word when the suggestion is tapped
+	await page.evaluate(`${view}.clearMap(); if (!${view}.$.directBox.showing) ${view}.toggleSearchDirections(${view}.$.directionButton);`);
+	await page.focus(endId);
+	await new Promise((r) => setTimeout(r, 300));
+	await page.evaluate((id) => { document.querySelector(id).value = ''; }, endId);
+	await client.send('Input.imeSetComposition', {text: 'Station Utrecht', selectionStart: 15, selectionEnd: 15});
+	await waitFor(page, suggestion, 15000);
+	first = await page.evaluate(suggestion);
+	check('a word being composed shows suggestions', !!first, first);
+	if (first) {
+		await page.touchscreen.tap(first.x, first.y);
+		await new Promise((r) => setTimeout(r, 800));
+		p = await page.evaluate(picked);
+		check('the name replaces the composed word and the field is left', p.value == first.name && !p.typed && p.set && !p.focused, p);
+	}
+
+	// a slide over the list chooses nothing
+	await type('directionEnd', 'Station Amersfoort');
+	await waitFor(page, suggestion, 15000);
+	first = await page.evaluate(suggestion);
+	await client.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: first.x, y: first.y}]});
+	await client.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: first.x + 60, y: first.y + 5}]});
+	await client.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+	await new Promise((r) => setTimeout(r, 500));
+	p = await page.evaluate(picked);
+	check('a slide over the list chooses nothing', p.value == 'Station Amersfoort' && p.typed, p);
+
 	check('no script errors', errors.length === 0, errors);
 
 	if (out) fs.writeFileSync(out + '/directions-results.json', JSON.stringify(results, null, 1));
