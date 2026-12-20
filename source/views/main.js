@@ -45,6 +45,13 @@ enyo.kind({
 				]}
 			]},
 		]},
+		/* what can be done with the route on the map; the same actions as in the directions panel, which is closed on a phone */
+		{name: "routeBar", classes: "route-bar zoom-pre3", showing: false, components: [
+			{kind: "onyx.Button", name: "routeStartButton", classes: "onyx-affirmative route-bar-button", content: $L("Start"), ontap: "guidanceToggle"},
+			{kind: "onyx.Button", name: "routeStepsButton", classes: "route-bar-button", content: $L("Steps"), ontap: "routeStepsTap"},
+			{kind: "onyx.Button", name: "routeAddStopButton", classes: "route-bar-button", content: $L("+ Stop"), ontap: "routeAddStopTap"},
+			{kind: "onyx.Button", name: "routeEndButton", classes: "onyx-negative route-bar-button", content: $L("End"), ontap: "clearMap"}
+		]},
 		{name: "initPopUp", showing: true, classes: "initpopup zoom-pre3", kind: "enyo.Control", components: [
 			{kind: "onyx.Spinner", style: "margin-top: 150px;"},
 			{name: "initText", content: "Loading...", style: "color: gray;"}
@@ -418,6 +425,15 @@ SelectedAutocomplete: function(places) {
 
 	this.$.layout.rendered();
 	this.$.keyDownSignal.onkeydown = "handleKeyDown";
+	if (this.addingStop) {
+		/* "Add stop": the place searched for becomes the last stop before the destination */
+		var stop = places[0];
+		this.routeAddStopDone();
+		this.directRequest.waypoints.push({location: stop.geometry.location, name: String(stop.name)});
+		this.$.pullout.setStops(this.directRequest.waypoints);
+		this.routeStopsChanged();
+		return;
+	}
 	this.$.searchLocation.place = places[0];
 	this.PlaceMarker(places);
 	
@@ -550,8 +566,15 @@ directMarkerClick: function (marker, item) {
 
 	this.$.directPopInstructions.setContent(item.instructions);
 	this.$.directPopDistance.setContent(item.distance.text);
-	this.$.directPopup.applyStyle("top", (this.$.mainPane.node.offsetHeight+5) + "px");
-	this.$.directPopup.applyStyle("left", ((this.$.mainPane.node.offsetWidth - 294)/2) + "px");
+	this.$.directPopup.applyStyle("top", (this.$.mainPane.node.offsetHeight + this.routeBarHeight() + 5) + "px");
+	/* centred over the map: beside the directions panel when that is open on a wide screen */
+	var mapWidth = this.$.mainPane.node.offsetWidth - this.openPanelWidth();
+	/* 294 wide where there is room, narrower on a screen that is not that wide; the popup adds
+	   6 of padding on each side */
+	var signWidth = Math.min(294, mapWidth - 14);
+	this.$.directPopoupBordered.applyStyle("width", (signWidth - 16) + "px");
+	this.$.directPopupNavigation.applyStyle("width", signWidth + "px");
+	this.$.directPopup.applyStyle("left", Math.max(0, (mapWidth - signWidth - 12)/2) + "px");
 
 	this.$.directPopup.show();
 	
@@ -982,6 +1005,9 @@ clearMap: function (inSender, inEvent) {
 	
 	/* Clear directions */
 	this.guidanceStop();
+	this.routeAddStopDone();
+	this.$.routeBar.hide();
+	this.$.directPopup.hide();
 	mapEngine.clearRoute();
 	this.directResponse = null;
 	this.directRequest.waypoints = [];
@@ -1653,6 +1679,78 @@ showRouteChoice: function(inIndex, inFirst) {
 	mapEngine.showRoute(response, inIndex, {fit: inFirst, padRight: this.routePanelWidth || 0, onSelect: this.showRouteChoice.bind(this)});
 	var leg = MapEngines.routeSummary(response.routes[inIndex]);
 	this.toggleTopBar("directBoxResult", "<span style='color: gray'>From: </span>" + this.$.directionStart.getValue() + "<br><span style='color: gray'>To: </span>" + this.$.directionEnd.getValue() + "<br>" + leg.distance.text + "; " + leg.duration.text);
+	this.routeBarShow();
+},
+
+/* the route bar sits right below the top bar, whatever height that has */
+routeBarShow: function() {
+	this.$.routeBar.show();
+	this.$.routeBar.applyStyle("top", this.$.mainPane.node.offsetHeight + "px");
+	/* beside the open directions panel; without it the style sheet keeps the zoom buttons free */
+	var panel = this.openPanelWidth();
+	this.$.routeBar.applyStyle("right", panel ? (panel + 2) + "px" : null);
+},
+
+/* what the open panel takes from the map on a wide screen, in the units of the top bar; on a phone
+   the panel covers the map */
+openPanelWidth: function() {
+	return (window.innerWidth > 480 && this.panelOpen()) ? 320 : 0;
+},
+
+/* the step popup does not fit beside the open panel (a tablet held upright) */
+panelHidesStep: function() {
+	return this.panelOpen() && (window.innerWidth <= 480 || this.$.mainPane.node.offsetWidth - 320 < 294);
+},
+
+/* a panel that the guidance is closing counts as closed while it still slides out */
+panelOpen: function() {
+	return this.$.pullout.isAtMin() && !this.panelLeaving;
+},
+
+/* in the units the step popup is placed in */
+routeBarHeight: function() {
+	var node = this.$.routeBar.showing && this.$.routeBar.hasNode();
+	return node ? node.offsetHeight : 0;
+},
+
+/* the turn list is in the directions panel */
+routeStepsTap: function() {
+	this.lastPanel = "directpanel";
+	this.$.pullout.openPullout("directpanel");
+	this.$.directRadio.setActive(true);
+	if (window.innerWidth <= 480 || this.$.mainPane.node.offsetWidth - 320 < 294) this.$.directPopup.hide();
+	return true;
+},
+
+/* "Add stop": the search field takes the stop; a second tap gives up */
+routeAddStopTap: function() {
+	if (this.addingStop) {
+		this.routeAddStopDone();
+		this.toggleTopBar("directBoxResult", this.$.directResultsBar.getContent());
+		this.routeBarShow();
+		return true;
+	}
+	this.addingStop = true;
+	this.$.routeAddStopButton.setContent($L("Cancel"));
+	this.$.directBoxResult.hide();
+	this.$.directBox.hide();
+	this.$.searchBox.show();
+	this.$.buttonsBox.show();
+	this.searchPlaceholder = this.$.searchLocation.getPlaceholder();
+	this.$.searchLocation.setPlaceholder($L("Search for a stop"));
+	this.$.searchLocation.setValue("");
+	this.$.layout.rendered();
+	this.routeBarShow();
+	this.$.searchLocation.focus();
+	return true;
+},
+
+routeAddStopDone: function() {
+	if (!this.addingStop) return;
+	this.addingStop = false;
+	this.$.routeAddStopButton.setContent($L("+ Stop"));
+	this.$.searchLocation.setPlaceholder(this.searchPlaceholder || "");
+	this.$.searchLocation.setValue("");
 },
 
 /* "Add as stop" in the marker menu: the place becomes the last stop before the destination */
@@ -1743,7 +1841,11 @@ guidanceStart: function() {
 	this.$.myLocation.setValue(true);
 	if (window.PalmSystem && window.PalmSystem.setWindowProperties) this.blockScreenTimeout(true);
 	this.$.pullout.setGuidanceActive(true);
-	if (window.innerWidth <= 480) this.$.pullout.closePullout();
+	this.routeBarGuidance(true);
+	if (this.panelHidesStep()) {
+		this.panelLeaving = true;
+		this.$.pullout.closePullout();
+	}
 	this.guidanceShow();
 },
 
@@ -1752,6 +1854,14 @@ guidanceStop: function() {
 	Guidance.stop();
 	if (window.PalmSystem && window.PalmSystem.setWindowProperties) this.blockScreenTimeout(false);
 	this.$.pullout.setGuidanceActive(false);
+	this.routeBarGuidance(false);
+	this.$.directPopup.hide();
+},
+
+routeBarGuidance: function(inActive) {
+	this.$.routeStartButton.setContent(inActive ? $L("Stop") : $L("Start"));
+	this.$.routeStartButton.addRemoveClass("onyx-affirmative", !inActive);
+	this.$.routeStartButton.addRemoveClass("onyx-negative", inActive);
 },
 
 guidanceUpdate: function() {
@@ -1768,6 +1878,11 @@ guidanceUpdate: function() {
 guidanceShow: function() {
 	var step = Guidance.nextStep();
 	if (!step) return;
+	/* where the open panel leaves no room for the step popup, the popup would cover it */
+	if (this.panelHidesStep()) {
+		this.$.directPopup.hide();
+		return;
+	}
 	var distance = Guidance.distanceToNext(currentPos);
 	this.directMarkerClick(null, {maneuver: step.maneuver, instructions: step.instructions, distance: {text: MapEngines.formatDistance(distance)}});
 },
@@ -1942,7 +2057,10 @@ statusPanel: function (text, time) {
 },
 
 pulloutToggled: function () {
-	//enyo.log("toggled");
+	/* the step popup makes way for the open panel and comes back when it closes */
+	this.panelLeaving = false;
+	if (this.$.routeBar.showing) this.routeBarShow();
+	if (Guidance.active) this.guidanceShow();
 },
 
 accelHandler: function (inSender, inEvent) {	

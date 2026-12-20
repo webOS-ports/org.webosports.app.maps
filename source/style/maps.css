@@ -1011,3 +1011,26 @@ background-size: 100% 3600%;
 	margin-left: 6px;
 	padding: 4px 8px;
 }
+
+/* the actions for the route on the map, right below the top bar. The zoom buttons keep the right
+   edge, the bar stays clear of the directions panel on a wide screen, and on a narrow one or with
+   long labels the buttons take a second row instead of being cut off */
+.route-bar {
+	position: absolute;
+	left: 0;
+	right: 62px;
+	max-width: 280px;
+	z-index: 3;
+	display: flex;
+	flex-wrap: wrap;
+	padding: 2px 1px;
+}
+
+.route-bar .route-bar-button {
+	flex: 1 0 auto;
+	margin: 2px;
+	padding: 6px 8px;
+	font-size: 14px;
+	white-space: nowrap;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}

@@ -192,6 +192,81 @@ async function waitFor(page, fn, timeout = 30000) {
 	p = await page.evaluate(picked);
 	check('a slide over the list chooses nothing', p.value == 'Station Amersfoort' && p.typed, p);
 
+	// The route bar: what can be done with a route, on a phone-sized screen where the panel stays closed
+	const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+	await page.evaluate(`document.activeElement.blur(); ${view}.clearMap()`);
+	/* switching to a touch screen reloads the page */
+	await page.setViewport({width: 360, height: 640, deviceScaleFactor: 2, isMobile: true, hasTouch: true});
+	await sleep(500);
+	await waitFor(page, `typeof enyo != "undefined" && typeof mapEngine != "undefined" && mapEngine && ${view} && ${view}.directRequest && ${view}.$.routeBar.hasNode()`);
+	await sleep(1500);
+	const bar = `(function(v){
+		var box = function(c){ var n = c.showing && c.hasNode(); if (!n) return null; var b = n.getBoundingClientRect(); return b.width ? {l: b.left, t: b.top, r: b.right, b: b.bottom} : null; };
+		var over = function(a, b){ return !!(a && b && a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1); };
+		var buttons = ['routeStartButton', 'routeStepsButton', 'routeAddStopButton', 'routeEndButton'].map(function(k){ var n = v.$[k].hasNode(); return {text: v.$[k].getContent(), box: box(v.$[k]), cut: !!n && n.scrollWidth > n.clientWidth + 1}; });
+		var zoom = box(v.$.mapZoomButtons), sign = v.$.directPopup.showing ? box(v.$.directPopoupBordered) : null;
+		return {
+			showing: !!v.$.routeBar.showing && !!box(v.$.routeBar), texts: buttons.map(function(b){ return b.text; }),
+			inside: buttons.every(function(b){ return b.box && b.box.l >= 0 && b.box.r <= window.innerWidth + 1; }),
+			cut: buttons.some(function(b){ return b.cut; }), underZoom: buttons.some(function(b){ return over(b.box, zoom); }),
+			sign: !!sign, signInside: !!sign && sign.l >= 0 && sign.r <= window.innerWidth + 1, signOverBar: over(sign, box(v.$.routeBar)),
+			guiding: Guidance.active, stops: v.directRequest.waypoints.length, routed: !!v.directResponse,
+			placeholder: v.$.searchLocation.getPlaceholder(), searchBox: !!v.$.searchBox.showing, panelOpen: v.$.pullout.isAtMin()
+		};
+	})(${view})`;
+	let b = await page.evaluate(bar);
+	check('no route bar without a route', !b.showing && !b.routed, b);
+	await page.evaluate(`(function(v){ v.directRequest.origin = mapEngine.latLng(52.0894, 5.1100); v.$.directionStart.setValue('Utrecht'); v.$.directionStart.typed = false; v.directRequest.destination = mapEngine.latLng(52.1561, 5.3878); v.$.directionEnd.setValue('Amersfoort'); v.$.directionEnd.typed = false; v.$.getDirectButton.setDisabled(false); v.calcRoute(); })(${view})`);
+	await waitFor(page, `${view}.directResponse && mapEngine.routeLayer`);
+	await sleep(1000);
+	b = await page.evaluate(bar);
+	check('a route shows the route bar with Start, Steps, + Stop and End', b.showing && b.texts.join('|') == 'Start|Steps|+ Stop|End', b);
+	check('its buttons are whole, on the screen and clear of the zoom buttons', b.inside && !b.cut && !b.underZoom, b);
+	check('the directions panel stays closed on a phone', !b.panelOpen, b);
+	if (out) await page.screenshot({path: out + '/directions-3-route-bar.png'});
+
+	await page.evaluate(`${view}.$.routeStartButton.bubble('ontap')`);
+	await sleep(800);
+	b = await page.evaluate(bar);
+	check('Start begins the guidance and becomes Stop', b.guiding && b.texts[0] == 'Stop', b);
+	check('the next step is shown, on the screen and below the bar', b.sign && b.signInside && !b.signOverBar, b);
+	if (out) await page.screenshot({path: out + '/directions-4-guiding.png'});
+
+	await page.evaluate(`${view}.$.routeStepsButton.bubble('ontap')`);
+	await waitFor(page, `${view}.$.pullout.isAtMin()`, 5000);
+	await sleep(500);
+	b = await page.evaluate(bar);
+	check('Steps opens the turn list and the step sign makes way for it', b.panelOpen && !b.sign && b.guiding, b);
+	await page.evaluate(`${view}.$.pullout.closePullout()`);
+	await waitFor(page, `!${view}.$.pullout.isAtMin() && ${view}.$.directPopup.showing`, 5000);
+	b = await page.evaluate(bar);
+	check('closing the list brings the step sign back', !b.panelOpen && b.sign, b);
+
+	await page.evaluate(`${view}.$.routeAddStopButton.bubble('ontap')`);
+	await sleep(500);
+	b = await page.evaluate(bar);
+	check('+ Stop turns the search field into the stop search', b.searchBox && b.placeholder == 'Search for a stop' && b.texts[2] == 'Cancel' && b.showing, b);
+	await page.evaluate(`${view}.$.routeAddStopButton.bubble('ontap')`);
+	await sleep(500);
+	b = await page.evaluate(bar);
+	check('Cancel gives the search field back and keeps the route', !b.searchBox && b.placeholder != 'Search for a stop' && b.texts[2] == '+ Stop' && b.stops == 0 && b.routed, b);
+	await page.evaluate(`(function(v){ v.$.routeAddStopButton.bubble('ontap'); v.__before = v.directResponse; v.SelectedAutocomplete([{name: 'Soest', geometry: {location: mapEngine.latLng(52.1740, 5.2910)}}]); })(${view})`);
+	check('a place searched for becomes a stop and the route is planned again', await waitFor(page, `${view}.directResponse && ${view}.directResponse !== ${view}.__before`), await page.evaluate(bar));
+	await sleep(800);
+	b = await page.evaluate(bar);
+	check('the stop is in the request, the guidance goes on along the new route', b.stops == 1 && b.guiding && b.texts[2] == '+ Stop' && b.showing && b.placeholder != 'Search for a stop', b);
+
+	await page.evaluate(`${view}.$.routeStartButton.bubble('ontap')`);
+	await sleep(500);
+	b = await page.evaluate(bar);
+	check('Stop ends the guidance, hides the step sign and keeps the route', !b.guiding && !b.sign && b.texts[0] == 'Start' && b.routed && b.showing, b);
+	await page.evaluate(`${view}.$.routeStartButton.bubble('ontap')`);
+	await sleep(300);
+	await page.evaluate(`${view}.$.routeEndButton.bubble('ontap')`);
+	await sleep(500);
+	b = await page.evaluate(bar);
+	check('End stops the guidance and removes the route, its stops and the bar', !b.guiding && !b.sign && !b.routed && b.stops == 0 && !b.showing && b.texts[0] == 'Start', b);
+
 	check('no script errors', errors.length === 0, errors);
 
 	if (out) fs.writeFileSync(out + '/directions-results.json', JSON.stringify(results, null, 1));
